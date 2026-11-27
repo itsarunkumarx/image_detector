@@ -23,7 +23,8 @@ from typing import Any, Dict
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
+import traceback
 
 # Ensure project root is importable for `ml.*`
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -55,20 +56,47 @@ app = FastAPI(
     ),
 )
 
-allowed_origins = os.getenv("CORS_ORIGINS", "*").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
+    allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
 
-rate_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    tb = traceback.format_exc()
+    print("UNHANDLED EXCEPTION:", tb)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": str(exc), "traceback": tb},
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "*",
+            "Access-Control-Allow-Headers": "*",
+        },
+    )
+
+
+def get_sqlite_path() -> str:
+    env_p = os.getenv("SQLITE_PATH")
+    if env_p:
+        return env_p
+    for candidate in [Path.cwd() / "data", Path(tempfile.gettempdir()) / "veritas_data"]:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            return str(candidate / "analysis_history.db")
+        except OSError:
+            continue
+    return str(Path(tempfile.gettempdir()) / "analysis_history.db")
+
+
+rate_limiter = SlidingWindowRateLimiter(max_requests=60, window_seconds=60)
 inference_service = ForensicInferenceService()
-history_store = AnalysisHistoryStore(
-    sqlite_path=os.getenv("SQLITE_PATH", str(ROOT_DIR / "data" / "analysis_history.db"))
-)
+history_store = AnalysisHistoryStore(sqlite_path=get_sqlite_path())
 
 # Short-lived in-memory visual cache (only last 8 analyses; never written to disk)
 _EPHEMERAL_VISUAL_CACHE: Dict[str, Dict[str, Any]] = {}
