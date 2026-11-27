@@ -257,9 +257,19 @@ def compute_noise_residual(rgb_arr: np.ndarray) -> Tuple[Dict[str, Any], np.ndar
 def analyze_faces(rgb_arr: np.ndarray) -> Tuple[Dict[str, Any], Optional[str]]:
     """Detect faces via OpenCV Haar Cascade and compare interior vs boundary texture/color."""
     gray = cv2.cvtColor(rgb_arr, cv2.COLOR_RGB2GRAY)
-    cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    face_cascade = cv2.CascadeClassifier(cascade_path)
-    faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+    faces = []
+    try:
+        cascade_cls = getattr(cv2, "CascadeClassifier", None)
+        if cascade_cls is not None:
+            data_obj = getattr(cv2, "data", None)
+            haarcascades = getattr(data_obj, "haarcascades", None) if data_obj else None
+            if haarcascades:
+                cascade_path = haarcascades + "haarcascade_frontalface_default.xml"
+                face_cascade = cascade_cls(cascade_path)
+                if not face_cascade.empty():
+                    faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40, 40))
+    except Exception:
+        faces = []
 
     preview = rgb_arr.copy()
     face_details: List[Dict[str, Any]] = []
